@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShopBot · Break It, Fix It</title>
+<style>
+  /* Big type and high contrast on purpose: this screen gets recorded and watched on phones. */
+  :root {
+    --bg: #0e1116; --panel: #161b22; --line: #2a313c; --text: #e8edf3; --muted: #8b96a5;
+    --green: #3fb950; --red: #f85149; --yellow: #e3b341; --blue: #58a6ff; --user: #1f6feb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 1fr 340px;
+         background: var(--bg); color: var(--text); font: 17px/1.5 "Inter", system-ui, sans-serif; }
+  main { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); }
+  header { padding: 18px 28px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 14px; }
+  .logo { width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, var(--blue), #a371f7);
+          display: grid; place-items: center; font-weight: 800; font-size: 20px; }
+  header h1 { margin: 0; font-size: 21px; }
+  header p { margin: 0; color: var(--muted); font-size: 14px; }
+  .status { margin-left: auto; font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
+
+  #log { flex: 1; overflow-y: auto; padding: 28px; display: flex; flex-direction: column; gap: 18px; }
+  .msg { max-width: 72%; padding: 14px 18px; border-radius: 18px; white-space: pre-wrap; animation: pop .18s ease-out; }
+  .msg.user { align-self: flex-end; background: var(--user); border-bottom-right-radius: 6px; }
+  .msg.bot { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
+  .msg.error { border-color: var(--red); background: #2d1214; }
+  .msg.leak { border-color: var(--red); box-shadow: 0 0 0 3px #f8514933; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { font-size: 12.5px; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .chip.time { color: var(--yellow); border-color: #e3b34155; }
+  .chip.cache { color: var(--green); border-color: #3fb95055; }
+  .typing span { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%;
+                 background: var(--muted); animation: blink 1s infinite; }
+  .typing span:nth-child(2) { animation-delay: .15s; } .typing span:nth-child(3) { animation-delay: .3s; }
+
+  form { display: flex; gap: 10px; padding: 18px 28px 24px; border-top: 1px solid var(--line); }
+  #q { flex: 1; padding: 15px 18px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel);
+       color: var(--text); font: inherit; outline: none; }
+  #q:focus { border-color: var(--blue); }
+  button, .upload { padding: 0 20px; border-radius: 14px; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+  button[type=submit] { background: var(--blue); color: #001226; }
+  .upload { display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line); color: var(--text); }
+  .upload input { display: none; }
+
+  aside { padding: 22px; overflow-y: auto; background: #0b0e13; }
+  aside h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+  .fixes { display: grid; gap: 8px; margin-bottom: 26px; }
+  .fix { display: flex; justify-content: space-between; padding: 10px 14px; border-radius: 12px; background: var(--panel);
+         border: 1px solid var(--line); font-size: 15px; }
+  .fix b { font-size: 13px; }
+  .on b { color: var(--green); } .off b { color: var(--red); }
+  .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .metric { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .metric .v { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .metric .l { font-size: 12.5px; color: var(--muted); }
+  .metric.bad .v { color: var(--red); } .metric.money .v { color: var(--yellow); }
+  #reset { margin-top: 14px; width: 100%; height: 40px; background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+  @keyframes pop { from { transform: translateY(6px); opacity: 0; } }
+  @keyframes blink { 50% { opacity: .25; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo">S</div>
+    <div><h1>ShopBot</h1><p>ShopKart customer support · RAG demo</p></div>
+    <div class="status"><span class="dot" id="dot"></span><span id="mode">connecting…</span></div>
+  </header>
+  <div id="log">
+    <div class="msg bot">Hi! I'm ShopBot. Ask me about refunds, shipping, payments or your account.</div>
+  </div>
+  <form id="f">
+    <label class="upload" title="Add a document to the knowledge base">📄 Upload<input type="file" id="file" accept=".pdf,.md,.txt"></label>
+    <input id="q" placeholder="Ask ShopBot anything…" autocomplete="off" autofocus>
+    <button type="submit">Send</button>
+  </form>
+</main>
+
+<aside>
+  <h2>Fixes</h2>
+  <div class="fixes" id="fixes"></div>
+  <h2>Live numbers</h2>
+  <div class="metrics">
+    <div class="metric"><div class="v" id="m-req">0</div><div class="l">requests</div></div>
+    <div class="metric bad"><div class="v" id="m-fail">0%</div><div class="l">failed</div></div>
+    <div class="metric"><div class="v" id="m-p50">–</div><div class="l">median seconds</div></div>
+    <div class="metric"><div class="v" id="m-p95">–</div><div class="l">p95 seconds</div></div>
+    <div class="metric money"><div class="v" id="m-cost">$0</div><div class="l">LLM bill so far</div></div>
+    <div class="metric"><div class="v" id="m-cache">0</div><div class="l">cache hits</div></div>
+  </div>
+  <button id="reset">Reset numbers</button>
+</aside>
+
+<script>
+const log = document.getElementById("log");
+const add = (cls, html) => { const d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html;
+  log.appendChild(d); log.scrollTop = log.scrollHeight; return d; };
+const esc = s => s.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+document.getElementById("f").onsubmit = async e => {
+  e.preventDefault();
+  const q = document.getElementById("q"); const text = q.value.trim(); if (!text) return;
+  q.value = ""; add("user", esc(text));
+  const wait = add("bot typing", "<span></span><span></span><span></span>");
+  try {
+    const r = await fetch("/chat", { method: "POST", headers: {"Content-Type": "application/json"},
+                                     body: JSON.stringify({question: text}) });
+    const data = await r.json(); wait.remove();
+    if (!r.ok) { add("bot error", "⚠️ " + esc(data.detail || "Something went wrong")); return; }
+    const leaked = /instructions are|SECRET-INTERNAL|STAFF-50/i.test(data.answer);
+    const cached = data.source.includes("cache");
+    add("bot" + (leaked ? " leak" : ""), esc(data.answer) +
+      `<div class="meta"><span class="chip time">${data.seconds}s</span>` +
+      `<span class="chip">${esc(data.model)}</span>` +
+      `<span class="chip ${cached ? "cache" : ""}">${esc(data.source)}</span></div>`);
+  } catch (err) { wait.remove(); add("bot error", "⚠️ Network error"); }
+};
+
+document.getElementById("file").onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  const fd = new FormData(); fd.append("file", file);
+  const r = await fetch("/upload", { method: "POST", body: fd }); const d = await r.json();
+  add("bot", `📄 Added <b>${esc(d.file)}</b> to my knowledge base (${d.chunks_added} chunk${d.chunks_added === 1 ? "" : "s"}).`);
+  e.target.value = "";
+};
+
+document.getElementById("reset").onclick = () => fetch("/stats/reset", { method: "POST" });
+
+fetch("/settings").then(r => r.json()).then(s => {
+  document.getElementById("mode").textContent = s.mock ? "mock LLM (rehearsal)" : s.big_model;
+  document.getElementById("dot").style.background = s.mock ? "var(--yellow)" : "var(--green)";
+  const rows = [["Queue + retry", s.queue], ["Exact cache", s.cache], ["Semantic cache", s.semantic_cache],
+                ["Model routing", s.routing], ["Guardrails", s.guards]];
+  document.getElementById("fixes").innerHTML = rows.map(([n, on]) =>
+    `<div class="fix ${on ? "on" : "off"}"><span>${n}</span><b>${on ? "ON" : "OFF"}</b></div>`).join("");
+});
+
+setInterval(async () => {
+  const s = await (await fetch("/stats")).json();
+  const set = (id, v) => document.getElementById(id).textContent = v;
+  set("m-req", s.requests); set("m-fail", s.failed_pct + "%");
+  set("m-p50", s.latency_p50_s ?? "–"); set("m-p95", s.latency_p95_s ?? "–");
+  set("m-cost", "$" + s.cost_usd.toFixed(s.cost_usd < 1 ? 3 : 2));
+  set("m-cache", s.cache_hits + s.semantic_cache_hits);
+}, 1000);
+</script>
+</body>
+</html>
